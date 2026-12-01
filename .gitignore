@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.part
+# generated data never belongs in the repository
+reference_points.json
+step1[1-5]_*.csv
+figures/
+run_metadata.json
