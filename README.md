@@ -1,6 +1,7 @@
-# P1S4 Phase 1 Analysis (step 4)
+# P1S4 Analysis P1: Error Curves (step 4)
 
-Phase 1 of the Distance-vs-Accuracy experiment (protocol v4, steps 11–15), on **all 2,000 originals**. For
+Analysis P1, error curves, of the Distance-vs-Accuracy experiment (protocol v4, steps 11–15), on **all 2,000
+originals**. For
 each hash it measures how the two kinds of error change as the decision distance *t* moves from 0 to 64 bits.
 It also tests whether edits move a hash more than benign changes, marks reference points on the error
 curves, and shows where unrelated images lie on the distance axis.
@@ -13,7 +14,8 @@ The SHA-256 of every file it reads is recomputed against the record of the step 
 must have used the same step-3 run. The calibration/test labels that step 2 assigned are read and recorded,
 but they play no part in any result.
 
-> Version 2.0.0 follows protocol v4 (1 December 2026). Version 1.0.0 used the calibration half only and was
+> Version 2.0.1 renames the script `phase1_analysis.py` to `analysis_p1_error_curves.py` (no change in
+> behaviour). Version 2.0.0 follows protocol v4 (1 December 2026). Version 1.0.0 used the calibration half only and was
 > never run on the real distances.
 
 ## Where this script sits in the experiment
@@ -45,7 +47,7 @@ flowchart TB
     S9b["9b. Pinned photograph:<br/>distance to every original<br/><b>P1S3b</b>"]
     S8 --> S9 --> S10 --> S9b
   end
-  subgraph D["D. Phase 1, all 2,000 originals"]
+  subgraph D["D. Analysis P1: error curves, all 2,000 originals"]
     direction LR
     S11["11. Describe distributions<br/>and the axis ceiling<br/><b>P1S4</b>"]
     S12["12. Separation P0<br/>Wilcoxon, AUC<br/><b>P1S4</b>"]
@@ -54,7 +56,7 @@ flowchart TB
     S15["15. Cell check<br/><b>P1S4</b>"]
     S11 --> S12 --> S13 --> S14 --> S15
   end
-  subgraph E["E. Phase 2, all 2,000 originals"]
+  subgraph E["E. Analysis P2: hash comparison, all 2,000 originals"]
     direction LR
     S16["16. Held-out validation<br/><i>not used for now</i>"]
     S17["17. Sweep 2,145<br/>threshold pairs"]
@@ -187,7 +189,7 @@ that a rate is achieved on new images.
     python3 -m venv .venv && source .venv/bin/activate
     python3 -m pip install -r requirements.txt
     python3 -m unittest discover -s tests -v                    # self-test, no network, synthetic data
-    python3 phase1_analysis.py --in ~/DVA_hashes --pinned ~/DVA_pinned --out ~/DVA_phase1
+    python3 analysis_p1_error_curves.py --in ~/DVA_hashes --pinned ~/DVA_pinned --out ~/DVA_analysis_p1
 
 OUT must be a new or empty folder outside both inputs. Options, all recorded in `run_metadata.json`:
 - `--resamples N` and `--min-per-cell N`. The protocol values are 2,000 and 400; other values are for

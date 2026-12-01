@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Jose Luis del Valle <joseluisdelvalle@gmail.com>
 # Released under the MIT License (see LICENSE).
-"""Offline tests of step 4 (Phase 1, protocol v4). They use SYNTHETIC data only: no network, no images, no real data.
+"""Offline tests of step 4 (Analysis P1, error curves; protocol v4). They use SYNTHETIC data only: no network, no images, no real data.
 
     python -m unittest discover -s tests -v
 """
@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
-import phase1_analysis as p1  # noqa: E402
+import analysis_p1_error_curves as p1  # noqa: E402
 from make_step3_sample import ALTERING, BENIGN, make_pinned_sample, make_sample  # noqa: E402
 
 N_HALF, MIN_CELL, RESAMPLES = 120, 80, 60
@@ -243,7 +243,7 @@ class EndToEnd(unittest.TestCase):
 
     def test_run_metadata(self):
         m = self.meta
-        self.assertEqual(m["script_sha256"], p1.sha256_file(HERE.parent / "phase1_analysis.py"))
+        self.assertEqual(m["script_sha256"], p1.sha256_file(HERE.parent / "analysis_p1_error_curves.py"))
         self.assertEqual(m["settings"]["seed"], 20261029)
         self.assertEqual(m["settings"]["bootstrap_seed"], 6748762009675199344)
         self.assertFalse(m["settings"]["protocol_values"])
@@ -495,7 +495,7 @@ class EndToEnd(unittest.TestCase):
             p1.main(["--in", str(self.src), "--pinned", str(self.pin), "--out", str(self.out), "--allow-unpinned"])
         self.assertIn("not empty", str(cm.exception))
         self.assertEqual(before, {p: p.stat().st_mtime_ns for p in self.out.rglob("*") if p.is_file()})
-        for inside in (self.src / "phase1", self.pin / "phase1"):
+        for inside in (self.src / "analysis_p1", self.pin / "analysis_p1"):
             with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as cm:
                 p1.main(["--in", str(self.src), "--pinned", str(self.pin), "--out", str(inside), "--allow-unpinned"])
             self.assertIn("inside", str(cm.exception))
