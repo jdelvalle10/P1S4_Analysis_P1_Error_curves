@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Jose Luis del Valle <joseluisdelvalle@gmail.com>
 # Released under the MIT License (see LICENSE).
-"""Step 4 of the Distance-vs-Accuracy experiment: Phase 1 on all originals (protocol v4).
+"""Step 4 of the Distance-vs-Accuracy experiment: Analysis P1, error curves, on all originals (protocol v4).
 
 Protocol steps covered: 11 (typical distances; axis ceiling), 12 (separation: Wilcoxon and AUC), 13 (error
 curves FPR(t), FNR(t), BER(t) and the reference points on them), 14 (uncertainty: bootstrap, exact intervals,
@@ -41,7 +41,7 @@ Writes to OUT (a new folder; the run refuses to write into a folder that already
     figures/*.png                       distributions, cumulative curves, error curves, per hash
     run_metadata.json                   settings, versions, SHA-256 of inputs, of this script and of each output
 
-    python3 phase1_analysis.py --in ~/DVA_hashes --pinned ~/DVA_pinned --out ~/DVA_phase1
+    python3 analysis_p1_error_curves.py --in ~/DVA_hashes --pinned ~/DVA_pinned --out ~/DVA_analysis_p1
 """
 import argparse
 import csv
@@ -58,7 +58,7 @@ from pathlib import Path
 import numpy as np
 from scipy import optimize, special, stats
 
-SCRIPT_VERSION = "2.0.0"
+SCRIPT_VERSION = "2.0.1"
 
 # ---------------------------------------------------------------- protocol values (section 7)
 ALPHA = 0.05                 # reference false positive rate (benign copy flagged), for tau_high
@@ -68,7 +68,7 @@ THEORETICAL_CEILING = N_BITS / 2   # expected distance to a uniformly random 64-
 HASHES = ("ahash", "dhash", "phash", "whash")
 MIN_PER_CELL = 400           # usable originals a cell needs in the whole set; below it the cell is descriptive only
 N_RESAMPLES = 2000           # bootstrap resamples of all the originals
-BOOTSTRAP_LABEL = "phase1_bootstrap"
+BOOTSTRAP_LABEL = "phase1_bootstrap"     # pinned in protocol section 7 (13 Nov 2026); kept as named then
 CI_LEVEL = 0.95
 FAMILY_LEVEL = 0.05          # Bonferroni: FAMILY_LEVEL / number of hashes per Wilcoxon test
 EPS = 1e-12                  # "rate <= target" is tested as rate <= target + EPS, so an exact tie counts as met
@@ -655,10 +655,10 @@ def make_figures(out_dir, per_hash):
 
 # ---------------------------------------------------------------- main
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Step 4: Phase 1 on all originals (protocol v4, steps 11-15).")
+    ap = argparse.ArgumentParser(description="Step 4: Analysis P1, error curves, on all originals (protocol v4, steps 11-15).")
     ap.add_argument("--in", dest="in_dir", required=True, help="step-3 output folder (distances.csv, ...)")
     ap.add_argument("--pinned", dest="pinned_dir", required=True, help="step-3b output folder (pinned_distances.csv, ...)")
-    ap.add_argument("--out", dest="out_dir", required=True, help="new output folder for the Phase-1 results")
+    ap.add_argument("--out", dest="out_dir", required=True, help="new output folder for the Analysis-P1 results")
     ap.add_argument("--resamples", type=int, default=N_RESAMPLES,
                     help=f"bootstrap resamples (protocol value: {N_RESAMPLES}; other values are for rehearsals "
                          "and tests, and are recorded)")
@@ -713,7 +713,7 @@ def main(argv=None):
     if not benign or not altering:
         raise SystemExit("Error: no benign or no editing cell meets the minimum-observations rule. "
                          "Nothing was written.")
-    print(f"Step 4 (Phase 1): {len(ids)} originals, {len(cells)} cells ({len(benign)} benign and {len(altering)} "
+    print(f"Step 4 (Analysis P1, error curves): {len(ids)} originals, {len(cells)} cells ({len(benign)} benign and {len(altering)} "
           f"editing cells in the averages, {len(descriptive)} descriptive only), {a.resamples} resamples -> {out}")
 
     weights = resample_counts(boot_seed, a.resamples, len(ids))
@@ -915,7 +915,7 @@ def main(argv=None):
                               positive="altered copy", rule="flag as altered if d > t",
                               role=DEFINITIONS["reference_points_role"]),
                 source=dict(originals=len(ids), step3_distances_sha256=sums["distances.csv"],
-                            phase1_script_version=SCRIPT_VERSION),
+                            analysis_p1_script_version=SCRIPT_VERSION),
                 cells_in_averages=included, cells_descriptive_only=descriptive,
                 reference_points={h: {p: results[h][p] for p in POINTS} for h in HASHES})
     (out / "reference_points.json.part").write_text(json.dumps(refp, indent=2))
