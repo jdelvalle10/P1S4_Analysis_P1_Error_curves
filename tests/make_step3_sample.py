@@ -137,13 +137,22 @@ def make_pinned_sample(out, step3, seed=2, checks_passed=True):
         w = csv.DictWriter(f, fieldnames=["image_id", "half", "hash", "distance_bits"])
         w.writeheader()
         w.writerows(rows)
+    ref_fields = ["image_id", "split", "file_name", "width", "height", "license_id", "coco_url", "selection_order",
+                  "jpg_sha256", "pixels_sha1", "png_sha256"] + list(HASHES)
+    with open(out / "pinned_reference.csv", "w", newline="") as f:     # same columns as P1S3b 1.0.0
+        w = csv.DictWriter(f, fieldnames=ref_fields)
+        w.writeheader()
+        w.writerow(dict(image_id="999999", split="train", file_name="000000999999.jpg", width=640, height=480,
+                        license_id=1, coco_url="synthetic", selection_order=len(rows) // len(HASHES),
+                        jpg_sha256="0" * 64, pixels_sha1="0" * 40, png_sha256="0" * 64,
+                        **{h: f"{v:016x}" for h, v in ref.items()}))
     meta = dict(settings=dict(script_version="synthetic sample", seed=20261029), script_sha256="synthetic sample",
                 unpinned_packages=[], versions_differing_from_step3=[],
                 inputs=dict(step3=dict(hashes_sha256=sha256_file(step3 / "hashes.csv"))),
                 checks=dict(selection_prefix_matches_full_run=checks_passed, originals=len(rows) // len(HASHES),
                             hash_twice_identical=True),
                 pinned=dict(image_id="999999", hashes={h: f"{v:016x}" for h, v in ref.items()}),
-                outputs_sha256={"pinned_distances.csv": sha256_file(out / "pinned_distances.csv")},
+                outputs_sha256={n: sha256_file(out / n) for n in ("pinned_distances.csv", "pinned_reference.csv")},
                 note="SYNTHETIC sample for tests and rehearsals; not experimental data")
     (out / "run_metadata.json").write_text(json.dumps(meta, indent=2))
     return out
