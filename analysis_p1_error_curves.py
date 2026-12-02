@@ -19,6 +19,7 @@ Reads two inputs, and nothing else:
     --pinned  the output folder of step 3b (P1S3b_Pinned_Reference):
                 run_metadata.json     its checks and the SHA-256 of step 3's hashes.csv it used
                 pinned_distances.csv  one row per (original, hash): distance to the pinned photograph
+                pinned_reference.csv  the pinned photograph's COCO record and its four hashes
 The SHA-256 of every file read is recomputed against the record of the step that wrote it, and step 3b must
 have used the same step-3 run; the run stops on any mismatch.
 
@@ -28,6 +29,9 @@ Writes to OUT (a new folder; the run refuses to write into a folder that already
                                         pairs, pinned photograph
     step11_distance_counts.csv          copies at each distance 0-64 (the data behind the figures)
     step11_ceiling.csv                  the axis ceiling: 32 bits, unrelated pairs, pinned photograph and its spread
+    step11a_ceiling_by_original.csv     one row per original: its four hashes, the pinned photograph's four hashes
+                                        and the four distances between them (added in 2.1.0)
+    step11a_ceiling_by_original.xlsx    the same table as an Excel workbook (written with the standard library)
     step12_wilcoxon.csv                 do edits move the hash more than benign changes? (P0)
     step12_auc.csv                      how well do they separate? pooled and per editing cell (P0)
     step13_error_curves.csv             FPR(t), FNR(t), BER(t), t = 0..64, equal weight per cell, 95% intervals;
@@ -58,7 +62,7 @@ from pathlib import Path
 import numpy as np
 from scipy import optimize, special, stats
 
-SCRIPT_VERSION = "2.0.1"
+SCRIPT_VERSION = "2.1.0"
 
 # ---------------------------------------------------------------- protocol values (section 7)
 ALPHA = 0.05                 # reference false positive rate (benign copy flagged), for tau_high
@@ -75,7 +79,7 @@ EPS = 1e-12                  # "rate <= target" is tested as rate <= target + EP
 
 PINNED = {"numpy": "2.5.3", "scipy": "1.18.1", "matplotlib": "3.11.2"}
 STEP3_FILES = ("distances.csv", "reference_pairs.csv", "cell_counts.csv", "hashes.csv")
-PINNED_FILES = ("pinned_distances.csv",)
+PINNED_FILES = ("pinned_distances.csv", "pinned_reference.csv")
 STRATA = ("benign", "altering")
 HALVES = ("calibration", "test")
 POINTS = ("tau_high", "tau_low", "equal_error", "min_ber")
@@ -115,6 +119,9 @@ DEFINITIONS = {
     "ceiling_theoretical": "32 bits: each bit of a uniformly random reference differs with probability 1/2",
     "ceiling_unrelated_pairs": "all reference pairs of step 3, described only (each original is in two pairs)",
     "ceiling_pinned": "distances from the pinned photograph of step 3b to every original, described only",
+    "ceiling_by_original": "one row per original: its four hashes as recorded by step 3, the pinned photograph's "
+                           "four hashes as recorded by step 3b, and the distance in bits for each hash as recorded "
+                           "by step 3b; every distance is recomputed from the two hashes and must agree",
     "ceiling_pinned_spread": "for each original taken in turn as the single reference, the mean distance to all "
                              "other originals; range and percentiles of these means, and where the pinned "
                              "photograph's mean falls among them",
@@ -360,6 +367,193 @@ def read_pinned_distances(path, ids, half_of):
         if set(per[h]) != set(ids):
             raise IntegrityError("pinned_distances.csv and distances.csv do not list the same originals.")
     return {h: np.array([per[h][i] for i in ids], dtype=np.int16) for h in HASHES}
+
+
+def read_original_hex(path, ids):
+    """The originals' hashes as written by step 3 (16 hex digits each): {image_id: {hash: hex}}."""
+    per = {}
+    with open(path, newline="") as f:
+        for r in csv.DictReader(f):
+            if r["item"] == "original":
+                per[r["image_id"]] = {h: r[h] for h in HASHES}
+    if set(per) != set(ids):
+        raise IntegrityError("hashes.csv and distances.csv do not list the same originals.")
+    for iid, hx in per.items():
+        for h, v in hx.items():
+            if len(v) != N_BITS // 4 or any(ch not in "0123456789abcdef" for ch in v):
+                raise IntegrityError(f"hashes.csv: {h} of original {iid} is not {N_BITS // 4} lowercase hex digits.")
+    return per
+
+
+def read_pinned_reference(path):
+    """The pinned photograph's record from step 3b: (image_id, {hash: hex})."""
+    with open(path, newline="") as f:
+        rows = list(csv.DictReader(f))
+    if len(rows) != 1:
+        raise IntegrityError(f"pinned_reference.csv must hold exactly one row; it holds {len(rows)}.")
+    r = rows[0]
+    hx = {h: r.get(h) or "" for h in HASHES}
+    for h, v in hx.items():
+        if len(v) != N_BITS // 4 or any(ch not in "0123456789abcdef" for ch in v):
+            raise IntegrityError(f"pinned_reference.csv: {h} is not {N_BITS // 4} lowercase hex digits.")
+    return r.get("image_id", ""), hx
+
+
+def hamming_hex(a, b):
+    """Hamming distance in bits between two hashes written as hex digits."""
+    return bin(int(a, 16) ^ int(b, 16)).count("1")
+
+
+def ceiling_by_original(ids, orig_hex, ref_hex, pinned):
+    """One row per original (in the order of ids): its hashes, the pinned photograph's hashes, the distances.
+
+    The distances are those recorded by step 3b (pinned: {hash: array in the order of ids}); each is recomputed
+    from the two hashes, and any disagreement stops the run."""
+    order = ("phash", "ahash", "whash", "dhash")
+    rows = []
+    for i, iid in enumerate(ids):
+        row = {"image_id": iid}
+        row.update({f"original_{h}": orig_hex[iid][h] for h in order})
+        row.update({f"reference_{h}": ref_hex[h] for h in order})
+        for h in order:
+            d = int(pinned[h][i])
+            if hamming_hex(orig_hex[iid][h], ref_hex[h]) != d:
+                raise IntegrityError(f"pinned_distances.csv: the {h} distance of original {iid} ({d} bits) differs "
+                                     f"from the one computed from hashes.csv and pinned_reference.csv.")
+            row[f"distance_{h}_bits"] = d
+        rows.append(row)
+    return rows
+
+
+CEILING_TABLE_FIELDS = (["image_id"] + [f"original_{h}" for h in ("phash", "ahash", "whash", "dhash")]
+                        + [f"reference_{h}" for h in ("phash", "ahash", "whash", "dhash")]
+                        + [f"distance_{h}_bits" for h in ("phash", "ahash", "whash", "dhash")])
+
+
+# ---------------------------------------------------------------- Excel workbook (standard library only)
+def _xml(text):
+    return (str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;"))
+
+
+def _col(j):
+    """Column letters for a 0-based index."""
+    s = ""
+    j += 1
+    while j:
+        j, r = divmod(j - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def write_ceiling_xlsx(path, rows, reference_id):
+    """The ceiling-by-original table as a one-sheet .xlsx, written with zipfile only (no extra package).
+
+    Hashes are written as text, so leading zeros and hex digits are kept; ids and distances as numbers. The file
+    is byte-identical for the same rows (fixed timestamps in the archive)."""
+    import zipfile
+    names = {"phash": "pHash", "ahash": "aHash", "whash": "wHash", "dhash": "dHash"}
+    order = ("phash", "ahash", "whash", "dhash")
+    groups = [("Original image", 0, 4), (f"Reference image (pinned photograph, COCO {reference_id})", 5, 8),
+              ("Hamming distance, original vs reference (bits)", 9, 12)]
+    header = (["Original image ID (COCO)"] + [f"Original {names[h]}" for h in order]
+              + [f"Reference {names[h]}" for h in order] + [f"Hamming distance {names[h]} (bits)" for h in order])
+    fill_of = [2] * 5 + [3] * 4 + [4] * 4          # style ids below: 2-4 header fills, 5 text body, 6 number body
+    widths = [14] + [20] * 8 + [16] * 4
+
+    def cell(ref, value, style, text):
+        if text:
+            return f'<c r="{ref}" s="{style}" t="inlineStr"><is><t>{_xml(value)}</t></is></c>'
+        return f'<c r="{ref}" s="{style}"><v>{value}</v></c>'
+
+    out_rows = []
+    r1 = "".join(cell(f"{_col(j)}1", groups[[g for g in range(3) if groups[g][1] <= j <= groups[g][2]][0]][0]
+                      if j in (0, 5, 9) else "", fill_of[j] + 5, True) for j in range(13))
+    out_rows.append(f'<row r="1">{r1}</row>')
+    r2 = "".join(cell(f"{_col(j)}2", t, fill_of[j] + 5, True) for j, t in enumerate(header))
+    out_rows.append(f'<row r="2" ht="30" customHeight="1">{r2}</row>')
+    for k, row in enumerate(rows, 3):
+        vals = [row[f] for f in CEILING_TABLE_FIELDS]
+        cs = []
+        for j, v in enumerate(vals):
+            if j == 0:
+                cs.append(cell(f"A{k}", int(v), 1, False) if str(v).isdigit() else cell(f"A{k}", v, 1, True))
+            elif j <= 8:
+                cs.append(cell(f"{_col(j)}{k}", v, 5, True))
+            else:
+                cs.append(cell(f"{_col(j)}{k}", int(v), 1, False))
+        out_rows.append(f'<row r="{k}">{"".join(cs)}</row>')
+    last = len(rows) + 2
+    cols = "".join(f'<col min="{j + 1}" max="{j + 1}" width="{w}" customWidth="1"/>' for j, w in enumerate(widths))
+    merges = "".join(f'<mergeCell ref="{_col(a)}1:{_col(b)}1"/>' for _, a, b in groups)
+    sheet = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+             '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+             f'<dimension ref="A1:M{last}"/>'
+             '<sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="2" topLeftCell="B3" '
+             'activePane="bottomRight" state="frozen"/></sheetView></sheetViews>'
+             f'<cols>{cols}</cols><sheetData>{"".join(out_rows)}</sheetData>'
+             f'<autoFilter ref="A2:M{last}"/><mergeCells count="3">{merges}</mergeCells></worksheet>')
+    styles = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+              '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+              '<numFmts count="0"/>'
+              '<fonts count="3"><font><sz val="10"/><name val="Arial"/></font>'
+              '<font><b/><sz val="10"/><name val="Arial"/></font>'
+              '<font><sz val="10"/><name val="Consolas"/></font></fonts>'
+              '<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+              '<fill><patternFill patternType="solid"><fgColor rgb="FFDDEBF7"/></patternFill></fill>'
+              '<fill><patternFill patternType="solid"><fgColor rgb="FFE2EFDA"/></patternFill></fill>'
+              '<fill><patternFill patternType="solid"><fgColor rgb="FFFCE4D6"/></patternFill></fill></fills>'
+              '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+              '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+              '<cellXfs count="10">'
+              '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+              '<xf numFmtId="1" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1">'
+              '<alignment horizontal="center"/></xf>'
+              '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+              '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+              '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+              '<xf numFmtId="49" fontId="2" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" '
+              'applyAlignment="1"><alignment horizontal="center"/></xf>'
+              '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+              + "".join(f'<xf numFmtId="49" fontId="1" fillId="{f}" borderId="0" xfId="0" applyFont="1" applyFill="1" '
+                        'applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
+                        for f in (2, 3, 4))
+              + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
+              '</styleSheet>')
+    workbook = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                '<sheets><sheet name="Hashes and distances" sheetId="1" r:id="rId1"/></sheets>'
+                '<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'
+                f"'Hashes and distances'!$A$2:$M${last}</definedName></definedNames></workbook>")
+    rels_wb = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+               '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+               '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+               'worksheet" Target="worksheets/sheet1.xml"/>'
+               '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+               'styles" Target="styles.xml"/></Relationships>')
+    rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+            'officeDocument" Target="xl/workbook.xml"/></Relationships>')
+    types = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+             '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+             '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+             '<Default Extension="xml" ContentType="application/xml"/>'
+             '<Override PartName="/xl/workbook.xml" '
+             'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+             '<Override PartName="/xl/worksheets/sheet1.xml" '
+             'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+             '<Override PartName="/xl/styles.xml" '
+             'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>')
+    tmp = path.with_suffix(path.suffix + ".part")
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for name, data in (("[Content_Types].xml", types), ("_rels/.rels", rels), ("xl/workbook.xml", workbook),
+                           ("xl/_rels/workbook.xml.rels", rels_wb), ("xl/styles.xml", styles),
+                           ("xl/worksheets/sheet1.xml", sheet)):
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            z.writestr(info, data.encode("utf-8"))
+    os.replace(tmp, path)
 
 
 # ---------------------------------------------------------------- statistics (pure functions)
@@ -696,6 +890,8 @@ def main(argv=None):
         pairs = read_pairs(in_dir / "reference_pairs.csv")
         orig_hashes = read_original_hashes(in_dir / "hashes.csv", ids)
         pinned = read_pinned_distances(pin_dir / "pinned_distances.csv", ids, half_of)
+        pinned_id, pinned_hex = read_pinned_reference(pin_dir / "pinned_reference.csv")
+        ceiling_table = ceiling_by_original(ids, read_original_hex(in_dir / "hashes.csv", ids), pinned_hex, pinned)
     except IntegrityError as e:
         raise SystemExit(f"Error: {e} Nothing was written.")
     if len(ids) != sum(n_orig.values()):
@@ -905,8 +1101,10 @@ def main(argv=None):
         "step14_betabinomial.csv": (list(bb_rows[0]), bb_rows),
         "step15_cells.csv": (list(cell_rows[0]), cell_rows),
     }
+    tables["step11a_ceiling_by_original.csv"] = (CEILING_TABLE_FIELDS, ceiling_table)
     for name, (fields, rows) in tables.items():
         write_csv(out / name, fields, rows)
+    write_ceiling_xlsx(out / "step11a_ceiling_by_original.xlsx", ceiling_table, pinned_id)
     halves = {hf: sum(1 for i in ids if half_of[i] == hf) for hf in HALVES}
     cells_record = [dict(cell=c, stratum=stratum[c], usable_originals=total_ok[c],
                          by_step2_label={hf: n_ok[(hf, c)] for hf in HALVES}, in_averages=c in included)
@@ -922,7 +1120,7 @@ def main(argv=None):
     os.replace(out / "reference_points.json.part", out / "reference_points.json")
     figures = [] if a.no_figures else make_figures(out, per_hash)
 
-    outputs = ["reference_points.json"] + list(tables) + figures
+    outputs = ["reference_points.json"] + list(tables) + ["step11a_ceiling_by_original.xlsx"] + figures
     meta = dict(
         settings=dict(script_version=SCRIPT_VERSION, in_dir=str(in_dir), pinned_dir=str(pin_dir), out_dir=str(out),
                       seed=seed, alpha=ALPHA, beta=BETA, min_per_cell=a.min_per_cell, resamples=a.resamples,

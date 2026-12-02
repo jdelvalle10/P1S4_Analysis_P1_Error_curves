@@ -14,6 +14,12 @@ The SHA-256 of every file it reads is recomputed against the record of the step 
 must have used the same step-3 run. The calibration/test labels that step 2 assigned are read and recorded,
 but they play no part in any result.
 
+> Version 2.1.0 adds one table, `step11a_ceiling_by_original` (CSV and Excel): for each original, its four
+> hashes, the pinned photograph's four hashes and the four distances between them, the product of protocol
+> step 11a (v4.1, 2 December 2026). To build it, the script also reads step 3b's `pinned_reference.csv`.
+> Every other output is unchanged: on the 1 December 2026 data, all other tables are byte-identical to
+> those of 2.0.1, and `reference_points.json` differs only in the recorded script version.
+>
 > Version 2.0.1 renames the script `phase1_analysis.py` to `analysis_p1_error_curves.py` (no change in
 > behaviour). Version 2.0.0 follows protocol v4 (1 December 2026). Version 1.0.0 used the calibration half only and was
 > never run on the real distances.
@@ -125,7 +131,10 @@ that a rate is achieved on new images.
 
 1. **Checks both inputs.**
    - The four step-3 files it reads (`distances.csv`, `reference_pairs.csv`, `cell_counts.csv`,
-     `hashes.csv`) and step 3b's `pinned_distances.csv` must match the SHA-256 their steps recorded.
+     `hashes.csv`) and step 3b's `pinned_distances.csv` and `pinned_reference.csv` must match the SHA-256
+     their steps recorded.
+   - Every distance in `pinned_distances.csv` must equal the one computed from the original's hash in
+     `hashes.csv` and the pinned photograph's hash in `pinned_reference.csv`.
    - Step 3's sanity checks and step 3b's checks must be recorded as passed.
    - Step 3b must have used this step 3's `hashes.csv`, and both steps must have run with the pinned versions.
    - The copies per cell in `distances.csv` must equal `cell_counts.csv`.
@@ -170,6 +179,8 @@ that a rate is achieved on new images.
 | `step11_summary.csv` | Summary of the distances: pooled benign, pooled edited, unrelated pairs, pinned photograph, and each cell |
 | `step11_distance_counts.csv` | Copies at each distance 0–64 for the same groups (the data behind the figures) |
 | `step11_ceiling.csv` | The axis ceiling: 32 bits, unrelated pairs, pinned photograph, and the spread of single-photograph references |
+| `step11a_ceiling_by_original.csv` | One row per original: COCO id; its pHash, aHash, wHash and dHash; the pinned photograph's four hashes; the four distances in bits (step 11a) |
+| `step11a_ceiling_by_original.xlsx` | The same table as an Excel workbook (hashes stored as text, so leading zeros are kept), written with the Python standard library only |
 | `step12_wilcoxon.csv` | The Wilcoxon test per hash |
 | `step12_auc.csv` | AUC pooled and per editing cell, with bootstrap 95% intervals |
 | `step13_error_curves.csv` | FPR, FNR, BER for *t* = 0…64 with 95% intervals; shares pooled by copy alongside |

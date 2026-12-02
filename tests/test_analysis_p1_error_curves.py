@@ -161,6 +161,11 @@ class PureFunctions(unittest.TestCase):
         self.assertEqual((s["mode"], s["low"], s["high"], s["n_defined"]), (5, 5, 6, 100))
         self.assertEqual(p1.summarise_point([-1, -1])["mode"], None)
 
+    def test_hamming_and_column_letters(self):
+        self.assertEqual(p1.hamming_hex("0000000000000000", "ffffffffffffffff"), 64)
+        self.assertEqual(p1.hamming_hex("00000000000000f0", "0000000000000010"), 3)
+        self.assertEqual([p1._col(j) for j in (0, 12, 25, 26)], ["A", "M", "Z", "AA"])
+
     def test_version_check(self):
         self.assertEqual(p1.check_versions(dict(p1.PINNED)), [])
         self.assertEqual(p1.check_versions(dict(p1.PINNED, scipy="0.0")), [("scipy", p1.PINNED["scipy"], "0.0")])
@@ -249,8 +254,8 @@ class EndToEnd(unittest.TestCase):
         self.assertFalse(m["settings"]["protocol_values"])
         for name in p1.STEP3_FILES:
             self.assertEqual(m["inputs"]["step3"]["verified_sha256"][name], p1.sha256_file(self.src / name))
-        self.assertEqual(m["inputs"]["step3b"]["verified_sha256"]["pinned_distances.csv"],
-                         p1.sha256_file(self.pin / "pinned_distances.csv"))
+        for name in p1.PINNED_FILES:
+            self.assertEqual(m["inputs"]["step3b"]["verified_sha256"][name], p1.sha256_file(self.pin / name))
         self.assertEqual(m["inputs"]["originals"], 2 * N_HALF)
         self.assertEqual(m["inputs"]["originals_by_step2_label"], {"calibration": N_HALF, "test": N_HALF})
         self.assertEqual(m["inputs"]["reference_pairs"], 2 * N_HALF)
@@ -354,6 +359,51 @@ class EndToEnd(unittest.TestCase):
             self.assertAlmostEqual(float(c[(h, "single_reference_spread")]["median"]), float(np.median(means)), places=5)
             self.assertEqual(int(c[(h, "single_reference_spread")]["n"]), 2 * N_HALF)
 
+    def test_ceiling_by_original_table(self):
+        t = rows(self.out / "step11a_ceiling_by_original.csv")
+        self.assertEqual(list(t[0]), p1.CEILING_TABLE_FIELDS)
+        self.assertEqual(p1.CEILING_TABLE_FIELDS[:5], ["image_id", "original_phash", "original_ahash",
+                                                       "original_whash", "original_dhash"])
+        originals = {r["image_id"]: r for r in rows(self.src / "hashes.csv") if r["item"] == "original"}
+        ref = rows(self.pin / "pinned_reference.csv")[0]
+        pinned = {(r["image_id"], r["hash"]): int(r["distance_bits"]) for r in rows(self.pin / "pinned_distances.csv")}
+        self.assertEqual([r["image_id"] for r in t], sorted(originals, key=int))
+        for r in t:
+            for h in p1.HASHES:
+                self.assertEqual(r[f"original_{h}"], originals[r["image_id"]][h])
+                self.assertEqual(r[f"reference_{h}"], ref[h])
+                d = int(r[f"distance_{h}_bits"])
+                self.assertEqual(d, pinned[(r["image_id"], h)])
+                self.assertEqual(d, bin(int(ref[h], 16) ^ int(originals[r["image_id"]][h], 16)).count("1"))
+
+    def test_ceiling_by_original_workbook(self):
+        import re
+        import zipfile
+        path = self.out / "step11a_ceiling_by_original.xlsx"
+        with zipfile.ZipFile(path) as z:
+            self.assertIsNone(z.testzip())
+            sheet = z.read("xl/worksheets/sheet1.xml").decode()
+            for part in ("[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/styles.xml"):
+                self.assertIn(part, z.namelist())
+        t = rows(self.out / "step11a_ceiling_by_original.csv")
+        self.assertEqual(len(re.findall(r"<row ", sheet)), len(t) + 2)
+        self.assertIn("COCO 999999", sheet)
+        # every value of the CSV table appears in its row of the sheet, hashes as text (leading zeros kept)
+        for k, r in enumerate(t, 3):
+            row = re.search(rf'<row r="{k}">(.*?)</row>', sheet).group(1)
+            texts = re.findall(r"<t>([^<]*)</t>", row)
+            nums = re.findall(r"<v>([^<]*)</v>", row)
+            self.assertEqual(texts, [r[f] for f in p1.CEILING_TABLE_FIELDS[1:9]])
+            self.assertEqual(nums, [r[f] for f in [p1.CEILING_TABLE_FIELDS[0]] + p1.CEILING_TABLE_FIELDS[9:]])
+        try:
+            import openpyxl
+        except ImportError:
+            return                           # not a pinned package; the checks above do not need it
+        ws = openpyxl.load_workbook(path).active
+        self.assertEqual(ws.max_row, len(t) + 2)
+        self.assertEqual(ws["B3"].value, t[0]["original_phash"])
+        self.assertEqual(ws["J3"].value, int(t[0]["distance_phash_bits"]))
+
     def test_separation_tables(self):
         w = rows(self.out / "step12_wilcoxon.csv")
         for r in w:
@@ -451,6 +501,23 @@ class EndToEnd(unittest.TestCase):
                                                          "other_out"))
         failed = make_pinned_sample(self.fresh("failed_pin"), self.src, checks_passed=False)
         self.assertIn("checks", self.refused(self.src, failed, "failed_out"))
+
+    def test_stops_if_the_pinned_hashes_disagree_with_the_distances(self):
+        pin = self.copy_of(self.pin, "wrong_ref_pin")
+        ref = rows(pin / "pinned_reference.csv")
+        ref[0]["phash"] = format(int(ref[0]["phash"], 16) ^ 1, "016x")      # one bit changed
+        with open(pin / "pinned_reference.csv", "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(ref[0]))
+            w.writeheader()
+            w.writerows(ref)
+        meta = json.loads((pin / "run_metadata.json").read_text())
+        meta["outputs_sha256"]["pinned_reference.csv"] = p1.sha256_file(pin / "pinned_reference.csv")
+        (pin / "run_metadata.json").write_text(json.dumps(meta))
+        self.assertIn("differs from the one computed", self.refused(self.src, pin, "wrong_ref_out"))
+        pin = self.copy_of(self.pin, "tampered_ref_pin")
+        with open(pin / "pinned_reference.csv", "a") as f:
+            f.write("\n")
+        self.assertIn("SHA-256", self.refused(self.src, pin, "tampered_ref_out"))
 
     def test_stops_if_an_input_file_is_missing(self):
         src = self.copy_of(self.src, "missing_step3")
