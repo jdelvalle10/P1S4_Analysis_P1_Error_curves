@@ -26,76 +26,11 @@ but they play no part in any result.
 
 ## Where this script sits in the experiment
 
-The 21 steps of the experiment protocol (version 4.5, 10 December 2026; design approved 29 October 2026). Each script reads only the output of the scripts before it.
+The 21 steps of the experiment protocol (version 4.9, 11 December 2026; design approved 29 October 2026). Each script reads only the output of the scripts before it.
 
-```mermaid
-flowchart TB
-  subgraph G0["Fix the protocol"]
-    direction LR
-    S1["<b>1. Criteria table</b><br/>literature, document"]
-    S2["<b>2. Pre-register protocol</b><br/>document"]
-    S1 --> S2
-  end
-  subgraph G1["Build the dataset"]
-    direction LR
-    S3["<b>3. Originals</b><br/>2,000 COCO images"]
-    S4["<b>4. Partition</b><br/>1,000 / 1,000 groups"]
-    S5["<b>5. Catalogues</b><br/>24 benign + 15 altering"]
-    S6["<b>6. Copies</b><br/>generate and store all"]
-    S7["<b>7. Visual QA</b><br/>contact sheets"]
-    S3 --> S4 --> S5 --> S6 --> S7
-  end
-  subgraph G2["Hash and measure"]
-    direction LR
-    S8["<b>8. Hashing</b><br/>aHash, dHash, pHash, wHash"]
-    S9["<b>9. Distances</b><br/>copy to original, unrelated pairs"]
-    S10["<b>10. Checks</b><br/>sanity checks, counts per cell"]
-    S9b["<b>9b. Pinned photo</b><br/>distance to every original"]
-    S8 --> S9 --> S10 --> S9b
-  end
-  subgraph G3["Ceiling, distances, separation"]
-    direction LR
-    S11["<b>11a. Ceiling</b><br/>axis ceiling, 32 bits"]
-    S11b["<b>11b. Describe</b><br/>copy distances"]
-    S11c["<b>11c. Benign</b><br/>per original: hashes, distances"]
-    S11d["<b>11d. Altering</b><br/>same, plus mask share"]
-    S12["<b>12. Separation</b><br/>Wilcoxon, AUC"]
-    S11 --> S11b --> S11c --> S11d --> S12
-  end
-  subgraph G4["Error curves"]
-    direction LR
-    S13["<b>13. Curves</b><br/>FPR, FNR, BER"]
-    S14["<b>14. Intervals</b><br/>bootstrap, beta-binomial"]
-    S15["<b>15. Cell check</b><br/>check each cell"]
-    S17["<b>17. Error vs t</b><br/>four hashes, τ_high"]
-    S17b["<b>17b. FNR vs α</b><br/>false-alarm budget"]
-    S13 --> S14 --> S15 --> S17 --> S17b
-  end
-  subgraph G5["Break down and compare"]
-    direction LR
-    S19["<b>19. Breakdown</b><br/>by edit, area, cell"]
-    S20["<b>20. Compare</b><br/>hashes, paired"]
-    S19 --> S20
-  end
-  subgraph G6["Still to do"]
-    direction LR
-    SQ4["<b>Q4 features</b><br/>image characteristics"]
-    SB["<b>β study</b><br/>vary β (τ_low)"]
-    S21["<b>21. Report</b><br/>per hash"]
-    SQ4 ~~~ SB ~~~ S21
-  end
-  G0 --> G1 --> G2 --> G3 --> G4 --> G5 --> G6
-  classDef this fill:#0b5cad,stroke:#0b5cad,color:#ffffff,stroke-width:3px
-  classDef other fill:#cfe3f7,stroke:#0b5cad,color:#0b2a4a
-  classDef manual fill:#eeeeee,stroke:#888888,color:#333333
-  classDef pending fill:#ffffff,stroke:#999999,color:#555555,stroke-dasharray:4 3
-  class S11,S11b,S12,S13,S14,S15 this
-  class S3,S4,S5,S6,S7,S8,S9,S10,S9b,S11c,S11d,S17,S17b,S19,S20 other
-  class S1,S2 manual
-  class SQ4,SB,S21 pending
-```
+![Steps of the experiment](docs/step_diagram.png)
 
-**Dark blue:** this repository (P1S4), protocol steps 11–15. **Light blue:** the other finished scripts (P1S1 · P1S1_COCO_Dataset_Retriever, step 3; P1S2 · P1S2_Copy_Generator, steps 4–7; P1S3 · P1S3_Hash_Distances, steps 8–10; P1S3b · P1S3b_Pinned_Reference, step 9b; P1S4b · P1S4b_Benign_Transformation_Analysis, steps 11c and 11d; P1S5 · P1S5_Analysis_P2_Hash_Comparison, steps 17, 17b, 19 and 20). Steps 16 (not used) and 18 (dropped in protocol v4.2) are not drawn. Each box names the step by what it does; the script codes are in this list. **Grey:** protocol documents, not scripts. **Dashed:** steps not started yet.
+**This repository (P1S4):** protocol steps 11–15. **Other scripts** (P1S1 · P1S1_COCO_Dataset_Retriever, step 3; P1S2 · P1S2_Copy_Generator, steps 4–7; P1S3 · P1S3_Hash_Distances, steps 8–10; P1S3b · P1S3b_Pinned_Reference, step 9b; P1S4b · P1S4b_Benign_Transformation_Analysis, steps 11c and 11d; P1S5 · P1S5_Analysis_P2_Hash_Comparison, steps 17, 17b, 19 and 20). Step 4 (grouping for splice donors) is not drawn; it takes no part in any result. Steps 16 (not used) and 18 (dropped in protocol v4.2) are not drawn. Each box names the step by what it does; the script codes are in this list. **Teal:** built and run. **Dashed grey:** not started yet.
 
 ## The error measures
 
