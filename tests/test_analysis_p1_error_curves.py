@@ -168,7 +168,11 @@ class PureFunctions(unittest.TestCase):
 
     def test_version_check(self):
         self.assertEqual(p1.check_versions(dict(p1.PINNED)), [])
-        self.assertEqual(p1.check_versions(dict(p1.PINNED, scipy="0.0")), [("scipy", p1.PINNED["scipy"], "0.0")])
+        self.assertEqual(p1.check_versions(dict(p1.PINNED, numpy="0.0")), [("numpy", p1.PINNED["numpy"], "0.0")])
+        # SciPy is detected at run time and recorded, never hard-pinned: a wrong SciPy is not a pin mismatch.
+        self.assertNotIn("scipy", p1.PINNED)
+        self.assertIn("scipy", p1.RECORDED)
+        self.assertEqual(p1.check_versions(dict(p1.PINNED, scipy="0.0")), [])
 
 
 class Bootstrap(unittest.TestCase):
