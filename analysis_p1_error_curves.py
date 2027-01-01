@@ -77,7 +77,10 @@ CI_LEVEL = 0.95
 FAMILY_LEVEL = 0.05          # Bonferroni: FAMILY_LEVEL / number of hashes per Wilcoxon test
 EPS = 1e-12                  # "rate <= target" is tested as rate <= target + EPS, so an exact tie counts as met
 
-PINNED = {"numpy": "2.5.3", "scipy": "1.18.1", "matplotlib": "3.11.2"}
+# SciPy is detected at run time and recorded, never hard-pinned: step 3 leaves SciPy unpinned, so this
+# step records the version it used without refusing to run on another.
+PINNED = {"numpy": "2.5.3", "matplotlib": "3.11.2"}
+RECORDED = tuple(PINNED) + ("scipy",)
 STEP3_FILES = ("distances.csv", "reference_pairs.csv", "cell_counts.csv", "hashes.csv")
 PINNED_FILES = ("pinned_distances.csv", "pinned_reference.csv")
 STRATA = ("benign", "altering")
@@ -160,7 +163,7 @@ def check_versions(found, pinned=PINNED):
 
 def package_versions():
     out = {}
-    for name in PINNED:
+    for name in RECORDED:
         try:
             out[name] = metadata.version(name)
         except metadata.PackageNotFoundError:
